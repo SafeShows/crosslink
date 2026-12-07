@@ -150,13 +150,14 @@ The probe (`tools/xl-probe`) ran for one session, starting in orbit around Earth
 | **Achieved speed** | `GetAchivedSpeedFraction()` is 1.0 at normal speed. When warping up it ramps from about 0.4 back to 1.0 within about 1 s of real time. The FPS stayed at 60 throughout. |
 | **AutoWarpTo** | **Not tested:** `UniverseTime.FromNanoseconds(Int128)` can't be called with an integer from Rhai (`ArgumentException`), so the target was null and the warp ended at once. Needed for catch-up in M8. Fix in Oxidizer (box `Int128`), or find another way to build a `UniverseTime`. |
 | **Spawning** | `Vehicle.CreateVehicleFromSaveGameData(system, vehicle.SerializeSave())`, after renaming `VehicleData.Id`, **created a second vehicle**. It is not in a physics bubble (`HasPhysicsBubble = False`). Creating it a second time with the same id fails: `error registering duplicate 'Astronomical' id`. **Craft ids must be unique in KSA**, so remote craft get ids like `xl-<craft_id>`. |
-| **Teleport each frame** | No errors were logged and the FPS held at 60. **Unconfirmed:** it isn't known whether the checkbox was on, or whether the ghost visibly followed. |
+| **Teleport each frame** | Calls succeeded (no errors, 60 FPS), but **the ghost was visible and did not follow** the controlled craft (seen by the user in a second session). So `Teleport(orbit, (), ())` with an orbit from `CreateFromStateCci` either did nothing, or the probe's offset position was wrong (it edits a boxed `double3` copy). The ghost is outside the physics bubble, so **KSA moves it along its own orbit**. That is what we want for remote craft coasting in orbit: set the orbit only when the owner's state changes, not every frame. **Open for the M4 mod:** find the call that reliably replaces a non-controlled vehicle's orbit (`Teleport` with correct arguments, `Vehicle.CloneOrbit`, or setting `Orbit`), checked from Rust with clear errors. |
+| **Contact** | The Δv seen right after the ghost was spawned was the player's own thrust, not contact with the ghost. |
 | **Celestial bodies** | `CelestialSystem.Id = "Sol"`, `Count = 57`. `All` can't be indexed through `len()`/`[i]` (it reports -1), so bodies must be enumerated another way in the mod (M6). |
 | **SOI_ALPHA** | 0.75. Its meaning is still unclear; M7 can infer the formula by calling `SphereOfInfluenceRadius` with known values. |
 | **Docking hook** | The Harmony prefix on `DockingEvent.Apply` installs cleanly. **Not exercised:** no dock was attempted. |
 | **KSA networking** | `HOST_IP 127.0.0.1`, `LISTEN_PORT 50000` (no clash with Crosslink's 50200–50202), `MAX_NUMBER_OF_REMOTE_PLAYERS 10`, `REPLICATION_PERIOD_MILLIS 50`, `CONNECT_TIMEOUT_MS 5000`, `IsOnline False`. Console commands (`TerminalCommands`): `Host(name, port, ?)`, `Serve(name, port, ?)`, `Join(host, port)`, `Stop()`, `Chat(text)`, `DebugInfo`. At start the game tried a **master server**, `ksa-master1.rocketwerkz.com:8082` (connection refused), so official multiplayer also has server-list infrastructure on the way. |
 
-Still open after the probe: AutoWarpTo (needs `Int128`), whether teleport visibly works, landed
+Still open after the probe: AutoWarpTo (needs `Int128`), how to replace a remote orbit, landed
 situations, and docking. None of these block the minimal M4 mod (on-rails remote craft); they
 matter in M8 and M12.
 
