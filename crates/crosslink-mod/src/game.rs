@@ -156,29 +156,35 @@ fn vehicle_data_from_xml(xml: &[u8], template: &Obj) -> Result<Obj> {
 /// Returns the vehicle and whether it is a stand-in.
 pub fn spawn(id: &str, xml: &[u8]) -> Result<(Obj, bool)> {
     let own = controlled().context("no controlled vehicle (not in flight)")?;
-    let template = own.call("SerializeSave", &[]);
-    let (data, stand_in) = match (!xml.is_empty())
-        .then(|| vehicle_data_from_xml(xml, &template))
-        .transpose()
-    {
-        Ok(Some(d)) => (d, false),
-        Ok(None) => (template, true),
-        Err(e) => {
-            oxidizer_api::log(&format!("[crosslink] {id}: {e:#}; spawning a stand-in"));
-            (own.call("SerializeSave", &[]), true)
+    if !xml.is_empty() {
+        match vehicle_data_from_xml(xml, &own.call("SerializeSave", &[]))
+            .and_then(|d| create(id, &d, &own))
+        {
+            Ok(v) => return Ok((v, false)),
+            Err(e) => oxidizer_api::log(&format!("[crosslink] {id}: {e:#}; spawning a stand-in")),
         }
-    };
+    }
+    Ok((create(id, &own.call("SerializeSave", &[]), &own)?, true))
+}
+
+fn create(id: &str, data: &Obj, own: &Obj) -> Result<Obj> {
     data.set("Id", &id.into());
+    // XML only names the parent body; KSA resolves that while loading a save, which we skip,
+    // so take the live one from our own craft. The real orbit is set right after spawning.
+    let parent = own.call("SerializeSave", &[]).get("ParentBody");
+    if !parent.is_null() {
+        data.set("ParentBody", &parent);
+    }
     let sys = Obj::static_get(UNIVERSE, "CurrentSystem");
     let v = Obj::static_call(
         "KSA.Vehicle, KSA",
         "CreateVehicleFromSaveGameData",
-        &[&sys, &data],
+        &[&sys, data],
     );
     if v.is_null() {
         bail!("CreateVehicleFromSaveGameData failed (see the Oxidizer log)");
     }
-    Ok((v, stand_in))
+    Ok(v)
 }
 
 pub fn destroy(v: &Obj) {
