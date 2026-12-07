@@ -8,3 +8,14 @@ publish.workspace = true
 
 [dependencies]
 crosslink-protocol.workspace = true
+crosslink-client.workspace = true
+crosslink-orbit = { path = "../crosslink-orbit" }
+anyhow.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+clap = { version = "4", features = ["derive"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[dev-dependencies]
+crosslink-server = { path = "../crosslink-server" }
+tempfile = "3"

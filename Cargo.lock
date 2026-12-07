@@ -302,7 +302,16 @@ dependencies = [
 name = "crosslink-bot"
 version = "0.0.0"
 dependencies = [
+ "anyhow",
+ "clap",
+ "crosslink-client",
+ "crosslink-orbit",
  "crosslink-protocol",
+ "crosslink-server",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -324,6 +333,9 @@ version = "0.0.0"
 [[package]]
 name = "crosslink-orbit"
 version = "0.0.0"
+dependencies = [
+ "crosslink-protocol",
+]
 
 [[package]]
 name = "crosslink-protocol"

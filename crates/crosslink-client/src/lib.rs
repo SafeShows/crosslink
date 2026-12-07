@@ -41,10 +41,10 @@ impl Client {
                 "connect link has no #sha256= cert hash (only self-signed servers are supported yet)"
             );
         };
-        let addr: SocketAddr = tokio::net::lookup_host((link.host.as_str(), link.port))
-            .await?
-            .next()
-            .with_context(|| format!("cannot resolve {}", link.host))?;
+        let addrs: Vec<SocketAddr> = tokio::net::lookup_host((link.host.as_str(), link.port))
+            .await
+            .with_context(|| format!("cannot resolve {}", link.host))?
+            .collect();
 
         let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let mut tls = rustls::ClientConfig::builder_with_provider(provider.clone())
@@ -59,16 +59,22 @@ impl Client {
         transport.keep_alive_interval(Some(std::time::Duration::from_secs(5)));
         cfg.transport_config(Arc::new(transport));
 
-        let bind: SocketAddr = if addr.is_ipv6() {
-            "[::]:0"
-        } else {
-            "0.0.0.0:0"
+        // A name can resolve to addresses the server does not listen on (e.g. `localhost` ->
+        // ::1 first on Windows while the server is IPv4-only), so try each one in turn.
+        let mut last_err = anyhow::anyhow!("{} resolved to no addresses", link.host);
+        let mut found = None;
+        for addr in addrs {
+            match try_connect(addr, cfg.clone()).await {
+                Ok(ok) => {
+                    found = Some(ok);
+                    break;
+                }
+                Err(e) => last_err = e.context(format!("connecting to {addr}")),
+            }
         }
-        .parse()?;
-        let mut endpoint = Endpoint::client(bind)?;
-        endpoint.set_default_client_config(cfg);
-        // Name is not checked (the hash is); it only has to be a valid SNI value.
-        let conn = endpoint.connect(addr, "crosslink")?.await?;
+        let Some((endpoint, conn)) = found else {
+            return Err(last_err);
+        };
 
         let (send, recv) = conn.open_bi().await?;
         let mut client = Self {
@@ -116,6 +122,25 @@ impl Client {
     pub async fn recv_datagram(&self) -> Result<Datagram> {
         Ok(decode_datagram(&self.conn.read_datagram().await?)?)
     }
+}
+
+const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(4);
+
+async fn try_connect(addr: SocketAddr, cfg: quinn::ClientConfig) -> Result<(Endpoint, Connection)> {
+    let bind: SocketAddr = if addr.is_ipv6() {
+        "[::]:0"
+    } else {
+        "0.0.0.0:0"
+    }
+    .parse()?;
+    let mut endpoint = Endpoint::client(bind)?;
+    endpoint.set_default_client_config(cfg);
+    // The name is not checked (the hash is); it only has to be a valid SNI value.
+    let connecting = endpoint.connect(addr, "crosslink")?;
+    let conn = tokio::time::timeout(CONNECT_TIMEOUT, connecting)
+        .await
+        .context("no answer")??;
+    Ok((endpoint, conn))
 }
 
 /// Reads one frame from a QUIC stream, using `buf` to keep leftover bytes between calls.
