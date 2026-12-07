@@ -45,6 +45,12 @@ before it buffers the payload. Frames are packed back to back on the stream.
   (rad/s) is `[f32; 3]`.
 - IDs are newtypes. The server assigns `SessionId(u64)` and `BodyId(u32)`. The sender picks
   `CraftId(u64)`, `CmdId(u64)` and `ReqId(u64)` at random.
+  Until the `SystemSnapshot` exists (M6), game clients use KSA's `Astronomical.LookupIndex` of
+  the parent body as `BodyId`; it matches between clients with the same build and mods.
+- `CraftDefinition.gz_bytes` from a game client is gzip of the vehicle's KSA `VehicleData` XML
+  (as in a save). Empty XML means "unknown vehicle": receivers show a stand-in.
+- Positions and velocities from game clients are KSA CCI (inertial, centred on the parent
+  body); `pos_fixed`/`vel_fixed` stay zero until M6.
 - A pilot creates a craft by sending `CraftDefinition` with a new random `craft_id`; the
   server makes that session the owner. The server drops `CraftState`/`CraftTelemetry` for a
   craft it has no definition for, or that the sender does not own, so a client sends the

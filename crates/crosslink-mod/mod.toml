@@ -1,0 +1,5 @@
+name = "crosslink"
+
+# Crosslink multiplayer (https://github.com/safeshows/crosslink).
+[oxidizer]
+dll = "bin/crosslink_mod"

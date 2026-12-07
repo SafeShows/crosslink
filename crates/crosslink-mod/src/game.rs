@@ -1,0 +1,250 @@
+//! Everything that touches KSA, through Oxidizer's by-name reflection (docs/OXIDIZER-NOTES.md).
+//! Game thread only. The bridge logs failed calls and returns null, so callers check for null.
+
+use anyhow::{Context, Result, bail};
+use oxidizer_api::Obj;
+use std::path::PathBuf;
+
+const PROGRAM: &str = "KSA.Program, KSA";
+const UNIVERSE: &str = "KSA.Universe, KSA";
+
+/// KSA's own multiplayer is running (Crosslink refuses to run next to it).
+pub fn ksa_online() -> bool {
+    Obj::static_get("KSA.Networking.Network, KSA", "IsOnline").f64() == Some(1.0)
+}
+
+pub fn controlled() -> Option<Obj> {
+    Some(Obj::static_get(PROGRAM, "ControlledVehicle")).filter(|v| !v.is_null())
+}
+
+pub fn ut() -> f64 {
+    Obj::static_call(UNIVERSE, "GetElapsedSeconds", &[])
+        .f64()
+        .unwrap_or(0.0)
+}
+
+/// Local sim rate, 0 while paused.
+pub fn sim_rate() -> f32 {
+    if Obj::static_call(UNIVERSE, "IsPaused", &[]).f64() == Some(1.0) {
+        return 0.0;
+    }
+    Obj::static_get(UNIVERSE, "SimulationSpeed")
+        .f64()
+        .unwrap_or(1.0) as f32
+}
+
+/// KSA's build id (module version id of KSA.dll).
+pub fn ksa_build() -> String {
+    oxidizer_api::read_string(|b, c| (oxidizer_api::api().ksa_version)(b, c))
+}
+
+fn vec3(o: &Obj) -> [f64; 3] {
+    ["X", "Y", "Z"].map(|c| o.get(c).f64().unwrap_or(0.0))
+}
+
+/// What the mod sends about the controlled vehicle.
+pub struct Sample {
+    pub ksa_id: String,
+    pub situation: String,
+    /// `Astronomical.LookupIndex` of the parent body; same on every client with the same build
+    /// and mods. ponytail: stands in for server-assigned `BodyId`s until the SystemSnapshot (M6).
+    pub body: u32,
+    pub pos: [f64; 3],
+    pub vel: [f64; 3],
+    pub attitude: [f32; 4],
+}
+
+impl Sample {
+    /// Engines off: KSA keeps the controlled craft in a physics bubble even then, so
+    /// "on rails" for Crosslink means coasting (`Situation == Freefall`).
+    pub fn coasting(&self) -> bool {
+        self.situation == "Freefall"
+    }
+
+    pub fn landed(&self) -> bool {
+        self.situation.contains("Land") || self.situation.contains("Splash")
+    }
+}
+
+pub fn sample(v: &Obj) -> Sample {
+    let q = v.call("GetBody2Cci", &[]);
+    Sample {
+        ksa_id: v.get("Id").to_string(),
+        situation: v.get("Situation").to_string(),
+        body: v
+            .get("Orbit")
+            .get("Parent")
+            .get("LookupIndex")
+            .i64()
+            .unwrap_or(-1) as u32,
+        pos: vec3(&v.call("GetPositionCci", &[])),
+        vel: vec3(&v.call("GetVelocityCci", &[])),
+        attitude: ["X", "Y", "Z", "W"].map(|c| q.get(c).f64().unwrap_or(0.0) as f32),
+    }
+}
+
+fn temp_file(name: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("crosslink-{}-{name}.xml", std::process::id()))
+}
+
+/// KSA's own XmlSerializer for `VehicleData` (the type its saves use).
+fn serializer(data: &Obj) -> Result<Obj> {
+    let ser = Obj::static_call(
+        "ContentSerializerCache",
+        "Get",
+        &[
+            &Obj::static_get("XmlHelper", "AttributeOverrides"),
+            &data.call("GetType", &[]),
+            &"crosslink".into(),
+            &Obj::NULL,
+        ],
+    );
+    if ser.is_null() {
+        bail!("no XmlSerializer for VehicleData (see the Oxidizer log)");
+    }
+    Ok(ser)
+}
+
+/// The vehicle as `VehicleData` XML, the same as in a save.
+pub fn vehicle_xml(v: &Obj) -> Result<Vec<u8>> {
+    let data = v.call("SerializeSave", &[]);
+    if data.is_null() {
+        bail!("SerializeSave returned null");
+    }
+    let ser = serializer(&data)?;
+    let path = temp_file("out");
+    let fs = Obj::static_call("System.IO.File", "Create(string)", &[&path_obj(&path)]);
+    if fs.is_null() {
+        bail!("cannot create {}", path.display());
+    }
+    ser.call("Serialize", &[&fs, &data]);
+    fs.call("Dispose", &[]);
+    let xml = std::fs::read(&path).with_context(|| format!("reading {}", path.display()));
+    let _ = std::fs::remove_file(&path);
+    let xml = xml?;
+    if xml.is_empty() {
+        bail!("XmlSerializer wrote nothing (see the Oxidizer log)");
+    }
+    Ok(xml)
+}
+
+fn path_obj(p: &std::path::Path) -> Obj {
+    p.to_string_lossy().as_ref().into()
+}
+
+fn vehicle_data_from_xml(xml: &[u8], template: &Obj) -> Result<Obj> {
+    let ser = serializer(template)?;
+    let path = temp_file("in");
+    std::fs::write(&path, xml)?;
+    let fs = Obj::static_call("System.IO.File", "OpenRead", &[&path_obj(&path)]);
+    let data = if fs.is_null() {
+        Obj::NULL
+    } else {
+        let d = ser.call("Deserialize", &[&fs]);
+        fs.call("Dispose", &[]);
+        d
+    };
+    let _ = std::fs::remove_file(&path);
+    if data.is_null() {
+        bail!("cannot read the vehicle XML (see the Oxidizer log)");
+    }
+    Ok(data)
+}
+
+/// Spawns a vehicle with id `id` from `xml`. When the XML can't be used (or is empty), spawns
+/// a copy of the local controlled vehicle as a stand-in so the remote craft is still visible.
+/// Returns the vehicle and whether it is a stand-in.
+pub fn spawn(id: &str, xml: &[u8]) -> Result<(Obj, bool)> {
+    let own = controlled().context("no controlled vehicle (not in flight)")?;
+    let template = own.call("SerializeSave", &[]);
+    let (data, stand_in) = match (!xml.is_empty())
+        .then(|| vehicle_data_from_xml(xml, &template))
+        .transpose()
+    {
+        Ok(Some(d)) => (d, false),
+        Ok(None) => (template, true),
+        Err(e) => {
+            oxidizer_api::log(&format!("[crosslink] {id}: {e:#}; spawning a stand-in"));
+            (own.call("SerializeSave", &[]), true)
+        }
+    };
+    data.set("Id", &id.into());
+    let sys = Obj::static_get(UNIVERSE, "CurrentSystem");
+    let v = Obj::static_call(
+        "KSA.Vehicle, KSA",
+        "CreateVehicleFromSaveGameData",
+        &[&sys, &data],
+    );
+    if v.is_null() {
+        bail!("CreateVehicleFromSaveGameData failed (see the Oxidizer log)");
+    }
+    Ok((v, stand_in))
+}
+
+pub fn destroy(v: &Obj) {
+    Obj::static_call(
+        UNIVERSE,
+        "DestroyVehicle",
+        &[v, &Obj::from(0i64), &Obj::from(0i64)],
+    );
+}
+
+/// How a remote vehicle's orbit is replaced. Which one works is checked at run time (`OrbitCheck`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OrbitSet {
+    Teleport,
+    SetProperty,
+}
+
+fn body(index: u32) -> Option<Obj> {
+    if let Some(v) = controlled() {
+        let parent = v.get("Orbit").get("Parent");
+        if parent.get("LookupIndex").i64() == Some(index as i64) {
+            return Some(parent);
+        }
+    }
+    let sys = Obj::static_get(UNIVERSE, "CurrentSystem");
+    Some(sys.call("Get(int)", &[&Obj::from(index as i64)])).filter(|b| !b.is_null())
+}
+
+/// Puts `v` on the orbit through `pos`/`vel` (CCI of `body`) now.
+pub fn set_orbit(
+    v: &Obj,
+    how: OrbitSet,
+    body_index: u32,
+    pos: [f64; 3],
+    vel: [f64; 3],
+) -> Result<()> {
+    let parent = body(body_index).with_context(|| format!("unknown body {body_index}"))?;
+    // double3 has no constructor we can call: take a boxed one and overwrite its fields.
+    let (p, w) = (v.call("GetPositionCci", &[]), v.call("GetVelocityCci", &[]));
+    for (o, x) in [(&p, pos), (&w, vel)] {
+        for (c, x) in ["X", "Y", "Z"].iter().zip(x) {
+            o.set(c, &x.into());
+        }
+    }
+    let t = Obj::static_call(UNIVERSE, "GetElapsedTime", &[]);
+    let orbit = Obj::static_call(
+        "KSA.Orbit, KSA",
+        "CreateFromStateCci",
+        &[&parent, &t, &p, &w, &v.get("OrbitColor")],
+    );
+    if orbit.is_null() {
+        bail!("Orbit.CreateFromStateCci failed");
+    }
+    match how {
+        OrbitSet::Teleport => {
+            v.call("Teleport", &[&orbit, &Obj::NULL, &Obj::NULL]);
+        }
+        OrbitSet::SetProperty => {
+            if !v.set("Orbit", &orbit) {
+                bail!("cannot set Vehicle.Orbit");
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn position(v: &Obj) -> [f64; 3] {
+    vec3(&v.call("GetPositionCci", &[]))
+}
