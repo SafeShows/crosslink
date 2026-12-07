@@ -46,6 +46,23 @@ fn gunzip(b: &[u8]) -> std::io::Result<Vec<u8>> {
     Ok(out)
 }
 
+/// Drops every `name="NaN"` attribute. The XmlSerializer writes each unit view of KSA's
+/// time and mass values (`Seconds`, `Days`, `Tonnes`…), mostly NaN, and reading them back
+/// would overwrite the real value (`Nanos`, `Kg`) with NaN.
+fn strip_nan_attrs(xml: &[u8]) -> Vec<u8> {
+    const NAN: &[u8] = b"=\"NaN\"";
+    let mut out = Vec::with_capacity(xml.len());
+    let mut rest = xml;
+    while let Some(i) = rest.windows(NAN.len()).position(|w| w == NAN) {
+        // Back up over the attribute name to the space before it.
+        let start = rest[..i].iter().rposition(|&b| b == b' ').unwrap_or(i);
+        out.extend_from_slice(&rest[..start]);
+        rest = &rest[i + NAN.len()..];
+    }
+    out.extend_from_slice(rest);
+    out
+}
+
 fn random_u64() -> u64 {
     std::collections::hash_map::RandomState::new()
         .build_hasher()
@@ -543,6 +560,13 @@ mod tests {
         assert_eq!(gunzip(&gzip(&xml)).unwrap(), xml);
         assert!(gunzip(b"not gzip").is_err());
         assert_eq!(gunzip(&gzip(b"")).unwrap(), b"");
+    }
+
+    #[test]
+    fn strips_nan_attributes() {
+        let xml = br#"<T Nanos="81" Years="NaN" Seconds="NaN" /><M Kg="1.5" G="NaN"/>"#;
+        assert_eq!(strip_nan_attrs(xml), br#"<T Nanos="81" /><M Kg="1.5"/>"#);
+        assert_eq!(strip_nan_attrs(b"<a b=\"1\"/>"), b"<a b=\"1\"/>");
     }
 
     #[test]

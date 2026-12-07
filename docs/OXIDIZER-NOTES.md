@@ -179,3 +179,12 @@ log to `<documents>/oxidizer/crosslink-probe.log`:
 
 It needs you to start the game with the probe installed and follow a short script: launch,
 coast, warp, and try a dock.
+
+## First runs of the M4 mod
+
+| Check | Result |
+|---|---|
+| **Replacing a remote orbit** | `Vehicle.Teleport(Orbit.CreateFromStateCci(parent, GetElapsedTime(), pos, vel, color), null, null)` **works** on a vehicle outside the physics bubble: one frame later it was 112 m from the target (about one frame of motion at 7.8 km/s). The probe's failure was its own position offset. |
+| **Vehicle definition** | `ContentSerializerCache.Get(XmlHelper.AttributeOverrides, typeof(VehicleData), tag, null)` serializes `VehicleData` (~220 KB XML, ~13 KB gzip; the root element is named after `tag`). Read back, it needs two fixes before `CreateVehicleFromSaveGameData` accepts it: **`ParentBody`** is only an id (`<ParentBody Id="Earth"/>`), so copy the live one from our own `SerializeSave()`; and every unit view of `UniverseTime`/mass is written (`Years="NaN"` … next to `Nanos`), which overwrites the real value when read back, so strip `="NaN"` attributes. |
+| **Errors** | Bridge errors (`[oxidizer] call …`) go to `Logs/ksamods-launch.log` in the instance folder. |
+
