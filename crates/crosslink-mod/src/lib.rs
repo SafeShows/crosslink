@@ -46,21 +46,57 @@ fn gunzip(b: &[u8]) -> std::io::Result<Vec<u8>> {
     Ok(out)
 }
 
-/// Drops every `name="NaN"` attribute. The XmlSerializer writes each unit view of KSA's
-/// time and mass values (`Seconds`, `Days`, `Tonnes`…), mostly NaN, and reading them back
-/// would overwrite the real value (`Nanos`, `Kg`) with NaN.
-fn strip_nan_attrs(xml: &[u8]) -> Vec<u8> {
-    const NAN: &[u8] = b"=\"NaN\"";
-    let mut out = Vec::with_capacity(xml.len());
-    let mut rest = xml;
-    while let Some(i) = rest.windows(NAN.len()).position(|w| w == NAN) {
-        // Back up over the attribute name to the space before it.
-        let start = rest[..i].iter().rposition(|&b| b == b' ').unwrap_or(i);
-        out.extend_from_slice(&rest[..start]);
-        rest = &rest[i + NAN.len()..];
+/// Rewrites unit attributes into the form KSA's own saves use. The XmlSerializer writes every
+/// unit view of KSA's time and mass values (`Nanos="81111758881" Years="NaN" … Seconds="NaN"`,
+/// `Kg="82.5" Tonnes="NaN" …`), but reading builds the value from the unit attributes, so:
+/// times become `Years="0" … Seconds="<Nanos/1e9>"` (as in a save), the Int128.MinValue
+/// "never" time is dropped (KSA's default), and other NaN attributes are removed.
+fn fix_unit_attrs(xml: &[u8]) -> Vec<u8> {
+    let xml = String::from_utf8_lossy(xml);
+    let mut out = String::with_capacity(xml.len());
+    let mut rest = xml.as_ref();
+    while let Some(i) = rest.find('<') {
+        out.push_str(&rest[..i]);
+        let Some(j) = rest[i..].find('>') else { break };
+        fix_tag(&rest[i..=i + j], &mut out);
+        rest = &rest[i + j + 1..];
     }
-    out.extend_from_slice(rest);
-    out
+    out.push_str(rest);
+    out.into_bytes()
+}
+
+fn fix_tag(tag: &str, out: &mut String) {
+    if !tag.contains("=\"NaN\"") || !tag.ends_with("/>") {
+        out.push_str(tag);
+        return;
+    }
+    let body = tag[1..tag.len() - 2].trim_end();
+    let (name, attrs) = body.split_once(' ').unwrap_or((body, ""));
+    // Attribute values here are numbers or NaN, never containing quotes.
+    let attrs: Vec<(&str, &str)> = attrs
+        .split('"')
+        .collect::<Vec<_>>()
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|[k, v]| (k.trim().trim_end_matches('='), *v))
+        .collect();
+    if let Some((_, nanos)) = attrs.iter().find(|(k, _)| *k == "Nanos") {
+        let nanos: f64 = nanos.parse().unwrap_or(0.0);
+        if nanos.abs() < 1e27 {
+            out.push_str(&format!(
+                "<{name} Years=\"0\" Months=\"0\" Weeks=\"0\" Days=\"0\" Hours=\"0\" Minutes=\"0\" Seconds=\"{}\" />",
+                nanos / 1e9
+            ));
+        }
+        return;
+    }
+    out.push('<');
+    out.push_str(name);
+    for (k, v) in attrs.iter().filter(|(_, v)| *v != "NaN") {
+        out.push_str(&format!(" {k}=\"{v}\""));
+    }
+    out.push_str(" />");
 }
 
 fn random_u64() -> u64 {
@@ -563,10 +599,12 @@ mod tests {
     }
 
     #[test]
-    fn strips_nan_attributes() {
-        let xml = br#"<T Nanos="81" Years="NaN" Seconds="NaN" /><M Kg="1.5" G="NaN"/>"#;
-        assert_eq!(strip_nan_attrs(xml), br#"<T Nanos="81" /><M Kg="1.5"/>"#);
-        assert_eq!(strip_nan_attrs(b"<a b=\"1\"/>"), b"<a b=\"1\"/>");
+    fn unit_attrs_like_a_save() {
+        let xml = br#"<A><T Nanos="81500000000" Years="NaN" Seconds="NaN" /><M Kg="1.5" G="NaN"/><N Nanos="-170141183460469231731687303715884105728" Years="NaN" /><P X="1" /></A>"#;
+        assert_eq!(
+            String::from_utf8(fix_unit_attrs(xml)).unwrap(),
+            r#"<A><T Years="0" Months="0" Weeks="0" Days="0" Hours="0" Minutes="0" Seconds="81.5" /><M Kg="1.5" /><P X="1" /></A>"#
+        );
     }
 
     #[test]

@@ -125,7 +125,7 @@ pub fn vehicle_xml(v: &Obj) -> Result<Vec<u8>> {
     if xml.is_empty() {
         bail!("XmlSerializer wrote nothing (see the Oxidizer log)");
     }
-    Ok(crate::strip_nan_attrs(&xml))
+    Ok(crate::fix_unit_attrs(&xml))
 }
 
 fn path_obj(p: &std::path::Path) -> Obj {
@@ -135,7 +135,7 @@ fn path_obj(p: &std::path::Path) -> Obj {
 fn vehicle_data_from_xml(xml: &[u8], template: &Obj) -> Result<Obj> {
     let ser = serializer(template)?;
     let path = temp_file("in");
-    std::fs::write(&path, crate::strip_nan_attrs(xml))?;
+    std::fs::write(&path, crate::fix_unit_attrs(xml))?;
     let fs = Obj::static_call("System.IO.File", "OpenRead", &[&path_obj(&path)]);
     let data = if fs.is_null() {
         Obj::NULL
