@@ -28,6 +28,11 @@ milestone before the previous one's acceptance criteria pass.
  
 ### Non-goals (for now)
 - Compatibility with KSAMP servers or its wire format.
+- Interoperating with **KSA's own multiplayer** (RakNet, host-authoritative, found in M4). Crosslink
+  stays a separate system: its own game-free server, subspaces, persistent universe and mission
+  control. The mod checks `KSA.Networking.Network.IsOnline` and refuses to connect while a KSA
+  session is active (and tells the player why). Revisit if official multiplayer grows these
+  features.
 - Rigid-body physics inside `crosslink-server`. Active flight is simulated by the owning game.
   Full physics on the server only exists as the optional headless mode (§12), which runs the
   host's own KSA copy.

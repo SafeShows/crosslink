@@ -1,0 +1,6 @@
+name = "xl-probe"
+
+# Crosslink M4 spike probe: logs how KSA behaves at run time (docs/OXIDIZER-NOTES.md).
+# Development tool only; not part of the Crosslink mod.
+[oxidizer]
+script = "main.rhai"
