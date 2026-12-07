@@ -1,0 +1,16 @@
+[package]
+name = "crosslink-client"
+description = "Shared game-side QUIC client: connect links, cert pinning, framing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+crosslink-protocol.workspace = true
+anyhow.workspace = true
+quinn.workspace = true
+rustls.workspace = true
+sha2.workspace = true
+tokio.workspace = true

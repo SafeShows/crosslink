@@ -15,7 +15,7 @@ macro_rules! id {
 }
 
 id! {
-    /// Assigned by the server.
+    /// Chosen by the pilot as a random `u64` when it first sends the `CraftDefinition`.
     CraftId(u64);
     /// One connection; assigned by the server in `Welcome`.
     SessionId(u64);

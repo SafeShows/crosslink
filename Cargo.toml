@@ -8,3 +8,13 @@ edition = "2024"
 license = "AGPL-3.0-only"
 repository = "https://github.com/safeshows/crosslink"
 publish = false
+
+[workspace.dependencies]
+crosslink-protocol = { path = "crates/crosslink-protocol" }
+crosslink-client = { path = "crates/crosslink-client" }
+anyhow = "1"
+quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-aws-lc-rs", "log"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "logging", "tls12"] }
+sha2 = "0.11"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "net"] }
+tracing = "0.1"

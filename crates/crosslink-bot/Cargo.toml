@@ -7,4 +7,4 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-crosslink-protocol = { path = "../crosslink-protocol" }
+crosslink-protocol.workspace = true

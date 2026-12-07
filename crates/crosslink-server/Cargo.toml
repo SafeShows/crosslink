@@ -7,4 +7,21 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-crosslink-protocol = { path = "../crosslink-protocol" }
+crosslink-protocol.workspace = true
+crosslink-client.workspace = true
+anyhow.workspace = true
+quinn.workspace = true
+rustls.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+clap = { version = "4", features = ["derive", "env"] }
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "aws_lc_rs", "pem"] }
+serde = { version = "1", features = ["derive"] }
+time = "0.3"
+toml = "1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+bytes = "1.12.2"
+
+[dev-dependencies]
+tempfile = "3"

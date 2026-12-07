@@ -31,7 +31,8 @@ before it buffers the payload. Frames are packed back to back on the stream.
 - Variants are encoded by **index**. New variants are only ever **appended** to an enum.
 - Reordering or removing variants, or adding, removing or reordering fields, is a breaking
   change and bumps `PROTOCOL_VERSION`.
-- The first frame a client sends on its first stream is `Hello`. The server answers `Welcome`
+- The client opens one bidirectional stream; both directions of reliable traffic use it.
+  The first frame a client sends on it is `Hello`. The server answers `Welcome`
   or `Reject`. After a `Reject` (for example when `protocol` does not match) the server closes
   the connection.
 
@@ -42,8 +43,14 @@ before it buffers the payload. Frames are packed back to back on the stream.
   spike (PLAN §11, item 5) confirms how KSA represents it.
 - `Vec3` = `[f64; 3]`. Attitude is a unit quaternion `[x, y, z, w]` as `f32`, and `spin`
   (rad/s) is `[f32; 3]`.
-- IDs are newtypes: `CraftId(u64)`, `SessionId(u64)` and `BodyId(u32)` are assigned by the
-  server. The sender picks `CmdId(u64)` and `ReqId(u64)` at random.
+- IDs are newtypes. The server assigns `SessionId(u64)` and `BodyId(u32)`. The sender picks
+  `CraftId(u64)`, `CmdId(u64)` and `ReqId(u64)` at random.
+- A pilot creates a craft by sending `CraftDefinition` with a new random `craft_id`; the
+  server makes that session the owner. The server drops `CraftState`/`CraftTelemetry` for a
+  craft it has no definition for, or that the sender does not own, so a client sends the
+  definition first and waits briefly (or for any server message) before sending states.
+- When the owner disconnects, the server removes the owner's craft and sends `CraftRemoved`.
+  This is temporary: from M7 the server propagates the orbit of those craft instead.
 - Fields documented as "filled in by the server" (`CraftState.owner`, `Command.issued_by`,
   `Chat.from`) are overwritten by the server and never trusted from a client.
 - Offers carry `expires_in_s` (seconds left, relative), not an absolute time, so differences

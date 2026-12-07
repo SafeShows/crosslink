@@ -91,6 +91,7 @@ crosslink/
 ```
  
 Rules:
+- `crosslink-client` must not depend on `crosslink-server` (the mod links it).
 - Only `crosslink-mod` and `crosslink-headless` may depend on Oxidizer or anything KSA-specific.
 - `crosslink-protocol` and `crosslink-orbit` must build for `wasm32-unknown-unknown` with no
   extra features.
