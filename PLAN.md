@@ -75,6 +75,7 @@ crosslink/
 ├─ crates/
 │  ├─ crosslink-protocol/      # message types, codec, constants. No game, no I/O.
 │  ├─ crosslink-orbit/         # orbit propagation, frames, SOI logic. No game, no I/O. WASM-capable.
+│  ├─ crosslink-client/        # game-side QUIC client: connect links, cert pinning, framing (bot, mod, tests)
 │  ├─ crosslink-server/        # server binary: QUIC + WebTransport + HTTP + embedded web UI
 │  ├─ crosslink-bot/           # test client that fakes orbiting craft (uses crosslink-orbit)
 │  ├─ crosslink-mod/           # Oxidizer mod (cdylib): game hooks <-> protocol
