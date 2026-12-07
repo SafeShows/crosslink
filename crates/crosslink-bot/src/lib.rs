@@ -11,6 +11,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tracing::info;
 
+pub mod replay;
+
 /// Fake central body until the bot can use a real `SystemSnapshot` (M6).
 pub mod body {
     use crosslink_protocol::BodyId;

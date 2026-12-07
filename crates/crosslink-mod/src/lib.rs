@@ -440,7 +440,18 @@ impl Crosslink {
         match file {
             Ok(f) => {
                 let mut w = std::io::BufWriter::new(f);
+                // The build lets `crosslink-bot --replay` join as the same game; the
+                // definition next to it lets others see the real vehicle.
+                let _ = writeln!(w, "# ksa_build={}", game::ksa_build());
                 let _ = writeln!(w, "ut,situation,body,px,py,pz,vx,vy,vz,qx,qy,qz,qw");
+                if let Some(v) = game::controlled() {
+                    match game::vehicle_xml(&v) {
+                        Ok(xml) => {
+                            let _ = std::fs::write(path.with_extension("xml.gz"), gzip(&xml));
+                        }
+                        Err(e) => log(&format!("[crosslink] recording without definition: {e:#}")),
+                    }
+                }
                 self.recording = Some((path, w));
             }
             Err(e) => self.status = format!("cannot record to {}: {e}", path.display()),

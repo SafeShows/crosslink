@@ -23,6 +23,9 @@ struct Args {
     /// Seed for orbits and craft ids; default random. Bots on one server need different seeds.
     #[arg(long)]
     seed: Option<u64>,
+    /// Fly a recording from the game mod ("Record local craft") instead of fake craft.
+    #[arg(long)]
+    replay: Option<std::path::PathBuf>,
 }
 
 #[tokio::main]
@@ -44,6 +47,10 @@ async fn main() -> anyhow::Result<()> {
             .unwrap_or_default();
         t.as_nanos() as u64 ^ (std::process::id() as u64) << 32
     });
+    if let Some(csv) = &a.replay {
+        let name = a.name.unwrap_or_else(|| "replay".into());
+        return crosslink_bot::replay::replay(a.link, name, csv).await;
+    }
     let cfg = BotConfig {
         name: a
             .name
