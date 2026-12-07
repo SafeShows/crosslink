@@ -867,8 +867,8 @@ short note in the commit about what was verified.
  
 ## 16. Open questions (resolve as they come up)
  
-1. Oxidizer API coverage (M4) — decides whether a C# shim is needed.
-2. Universe time representation in KSA (f64 seconds vs ticks).
+1. ~~Oxidizer API coverage~~ → covered by reflection + Harmony; **no C# shim** (docs/OXIDIZER-NOTES.md).
+2. ~~Universe time in KSA~~ → `UniverseTime` = **Int128 nanoseconds**; wire keeps `f64` seconds, converted at the edges.
 3. ~~Default warp rule / `max_subspace_offset_s`~~ → **`vote`**, offset **unlimited**.
 4. How the world's system variant (SolSystem, SolSystemDense, …) is identified in a save.
 5. ~~Who uploads `SystemSnapshot`~~ → **only a game client logged in with the FlightDirector
@@ -878,16 +878,18 @@ short note in the commit about what was verified.
 7. ~~Licence~~ → **AGPL-3.0-only** for everything (server, mod, protocol, orbit, web, id, relay).
    Note: any code ported from KSAMP (MIT) keeps its MIT notice in `THIRD_PARTY.md`.
 8. Good default for `sync_range_m` and the hysteresis before releasing a proximity hold.
-9. KSA's orbit model (patched conics vs n-body) — answered in M4, drives M7.
+9. ~~KSA's orbit model~~ → **patched conics with SOI**; frames CCI/CCF/CCE/ECL/ORB. Drives M7.
 10. Whether headless KSA runs at a usable speed on lavapipe (M14 step 1).
 11. ~~Crosslink ID server registration~~ → **owner sign-in required** (accountable owner `sub`).
 12. ~~Non-guild-members default~~ → **denied**.
 13. Social SDK terms: may the DLL be redistributed in a mod for a third-party game?
 14. Do KSA's developers plan their own Discord integration (possible rich-presence conflict)?
+    **Found in M4: KSA already ships its own multiplayer (RakNet, host-authoritative).** See
+    docs/OXIDIZER-NOTES.md; decide how Crosslink positions itself against it.
 15. ~~Global sanctions~~ → **identity-only**, no shared ban lists.
 16. Discord provisional accounts with an external identity provider: exact issuer/token
     requirements and whether they need approval for this app.
 17. ~~Account page~~ → **small Nuxt app** (same stack as mission control), served by
     `crosslink-id`. Needs CSRF protection on its API calls (§8.5 SECURITY.md).
-18. Oxidizer crate name/version on crates.io and whether it supports edition 2024 (M4).
+18. ~~Oxidizer crate~~ → `oxidizer_api` 0.9 (API_VERSION 8), Oxidizer 0.15.0.
  
