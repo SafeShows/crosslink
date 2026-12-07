@@ -1,0 +1,11 @@
+[package]
+name = "crosslink-mod"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# Oxidizer dependency added in M4 after the API spike (§11).
+[lib]
+crate-type = ["cdylib", "rlib"]
