@@ -7,7 +7,7 @@ fn log(msg) {
     try {
         let path = static_call("System.IO.Path", "GetTempPath").to_string() + "crosslink-probe.log";
         let now = static_get("System.DateTime", "Now").to_string();
-        static_call("System.IO.File", "AppendAllText(string, string)", [path, `${now} ${msg}\n`]);
+        static_call("System.IO.File", "AppendAllText(string, string)", [path, `${now} ${msg}` + "\n"]);
     } catch (e) {
         print(`[xl-probe] cannot write log file: ${e}`);
     }
