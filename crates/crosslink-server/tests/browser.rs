@@ -14,10 +14,14 @@ use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
 const T: Duration = Duration::from_secs(5);
 
 async fn start(dev_no_auth: bool) -> (ConnectLink, tempfile::TempDir) {
+    start_on(dev_no_auth, [127, 0, 0, 1].into()).await
+}
+
+async fn start_on(dev_no_auth: bool, bind: std::net::IpAddr) -> (ConnectLink, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let (mut cfg, _) = Config::load_or_create(&dir.path().join("crosslink.toml")).unwrap();
     cfg.public_host = "127.0.0.1".into();
-    cfg.bind = [127, 0, 0, 1].into();
+    cfg.bind = bind;
     (cfg.game_port, cfg.wt_port, cfg.web_port) = (0, 0, 0);
     let mut server = Server::bind(&cfg).unwrap();
     server.dev_no_auth = dev_no_auth;
@@ -102,7 +106,15 @@ fn wt_client(
 }
 
 async fn wt_connect(link: &ConnectLink, origin: &str) -> Result<wtransport::Connection> {
-    let url = format!("https://127.0.0.1:{}/", link.wt_port);
+    wt_connect_to(link, "127.0.0.1", origin).await
+}
+
+async fn wt_connect_to(
+    link: &ConnectLink,
+    host: &str,
+    origin: &str,
+) -> Result<wtransport::Connection> {
+    let url = format!("https://{host}:{}/", link.wt_port);
     let opts = wtransport::endpoint::ConnectOptions::builder(url)
         .add_header("origin", origin)
         .build();
@@ -208,5 +220,14 @@ async fn browsers_refused_without_dev_no_auth_or_from_other_origins() -> Result<
     assert!(ws_connect(&open, "https://evil.example").await.is_err());
     // The page's own origin works.
     assert!(ws_connect(&open, &origin(&open)).await.is_ok());
+    Ok(())
+}
+
+/// Browsers resolve `localhost` to ::1 first and don't fall back to IPv4 for WebTransport.
+#[tokio::test]
+async fn webtransport_listens_on_ipv6_too_by_default() -> Result<()> {
+    let (link, _dir) = start_on(true, [0, 0, 0, 0].into()).await;
+    wt_connect_to(&link, "[::1]", &origin(&link)).await?;
+    wt_connect_to(&link, "127.0.0.1", &origin(&link)).await?;
     Ok(())
 }

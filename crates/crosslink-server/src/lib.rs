@@ -83,9 +83,16 @@ impl Server {
             wtransport::tls::PrivateKey::from_der_pkcs8(cert.key.secret_der().to_vec()),
         );
         let wt_addr = SocketAddr::new(cfg.bind, cfg.wt_port);
-        let wt = wtransport::Endpoint::server(
+        // Browsers try IPv6 first for names like `localhost` and don't fall back to IPv4 for
+        // WebTransport, so "all IPv4" (the default) also listens on IPv6 here.
+        let wt_builder = if cfg.bind == std::net::IpAddr::from([0, 0, 0, 0]) {
             wtransport::ServerConfig::builder()
-                .with_bind_address(wt_addr)
+                .with_bind_config(wtransport::config::IpBindConfig::InAddrAnyDual, cfg.wt_port)
+        } else {
+            wtransport::ServerConfig::builder().with_bind_address(wt_addr)
+        };
+        let wt = wtransport::Endpoint::server(
+            wt_builder
                 .with_identity(identity)
                 .keep_alive_interval(Some(Duration::from_secs(5)))
                 .build(),
