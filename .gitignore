@@ -5,3 +5,7 @@ web/.output/
 web/dist/
 web/.data/
 .env
+
+# Local server run: config, certificate and private key
+/crosslink.toml
+/data/
