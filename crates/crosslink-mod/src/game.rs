@@ -288,10 +288,16 @@ fn try_static(ty: &str, method: &str, args: &[&Obj]) -> Result<Obj, String> {
         &[&body, &array(&catch_t, &[&handler])],
     );
     let param_t = type_of("System.Linq.Expressions.ParameterExpression, System.Linq.Expressions");
+    // The overload with the delegate type as a `Type`: the others match the generic
+    // `Lambda<TDelegate>` first, which reflection can't call.
     let lambda = Obj::static_call(
         EXPR,
-        "Lambda(Expression, ParameterExpression[])",
-        &[&guarded, &array(&param_t, &[])],
+        "Lambda(Type, Expression, ParameterExpression[])",
+        &[
+            &type_of("System.Func`1[System.Object]"),
+            &guarded,
+            &array(&param_t, &[]),
+        ],
     );
     let compiled = lambda.call("Compile", &[]);
     if compiled.is_null() {
