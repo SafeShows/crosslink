@@ -190,15 +190,119 @@ fn create(id: &str, data: &Obj, own: &Obj) -> Result<Obj> {
         }
     }
     let sys = Obj::static_get(UNIVERSE, "CurrentSystem");
-    let v = Obj::static_call(
+    let v = try_static(
         "KSA.Vehicle, KSA",
         "CreateVehicleFromSaveGameData",
         &[&sys, data],
-    );
+    )
+    .map_err(|trace| {
+        oxidizer_api::log(&format!(
+            "[crosslink] CreateVehicleFromSaveGameData threw: {trace}"
+        ));
+        anyhow::anyhow!("{}", trace.lines().next().unwrap_or("").trim())
+    })?;
     if v.is_null() {
-        bail!("CreateVehicleFromSaveGameData failed (see the Oxidizer log)");
+        bail!("CreateVehicleFromSaveGameData returned null");
     }
     Ok(v)
+}
+
+fn type_of(name: &str) -> Obj {
+    Obj::static_call("System.Type", "GetType(string)", &[&name.into()])
+}
+
+/// A .NET array of `elem` holding `items`.
+fn array(elem: &Obj, items: &[&Obj]) -> Obj {
+    let a = Obj::static_call(
+        "System.Array",
+        "CreateInstance(Type, int)",
+        &[elem, &Obj::from(items.len() as i64)],
+    );
+    for (i, item) in items.iter().enumerate() {
+        a.call("SetValue(object, int)", &[item, &Obj::from(i as i64)]);
+    }
+    a
+}
+
+/// Calls static `ty.method(args)` inside a .NET try/catch, built as an expression tree, so a
+/// failure gives the full exception with its stack trace (Oxidizer's bridge logs only the
+/// message). Ok = the return value, Err = `Exception.ToString()`.
+fn try_static(ty: &str, method: &str, args: &[&Obj]) -> Result<Obj, String> {
+    const EXPR: &str = "System.Linq.Expressions.Expression, System.Linq.Expressions";
+    let expr_t = type_of(EXPR);
+    let object_t = type_of("System.Object");
+    let exception_t = type_of("System.Exception");
+    let mi = type_of(ty).call("GetMethod(string)", &[&method.into()]);
+    if mi.is_null() {
+        return Err(format!("no method {ty}.{method}"));
+    }
+    let params = mi.call("GetParameters", &[]);
+    let consts: Vec<Obj> = args
+        .iter()
+        .enumerate()
+        .map(|(i, a)| {
+            let pt = params.index(i).get("ParameterType");
+            Obj::static_call(EXPR, "Constant(object, Type)", &[a, &pt])
+        })
+        .collect();
+    let call = Obj::static_call(
+        EXPR,
+        "Call(MethodInfo, Expression[])",
+        &[&mi, &array(&expr_t, &consts.iter().collect::<Vec<_>>())],
+    );
+    let body = Obj::static_call(EXPR, "Convert(Expression, Type)", &[&call, &object_t]);
+    let e = Obj::static_call(
+        EXPR,
+        "Parameter(Type, string)",
+        &[&exception_t, &"e".into()],
+    );
+    let to_string = exception_t.call("GetMethod(string)", &[&"ToString".into()]);
+    let text = Obj::static_call(
+        EXPR,
+        "Call(Expression, MethodInfo, Expression[])",
+        &[&e, &to_string, &array(&expr_t, &[])],
+    );
+    let wrapped = Obj::static_call(
+        EXPR,
+        "Constant(object, Type)",
+        &[&"crosslink-error".into(), &type_of("System.String")],
+    );
+    // catch (Exception e) { return new object[] { "crosslink-error", e.ToString() }; }
+    let pair = Obj::static_call(
+        EXPR,
+        "NewArrayInit(Type, Expression[])",
+        &[&object_t, &array(&expr_t, &[&wrapped, &text])],
+    );
+    let handler = Obj::static_call(
+        EXPR,
+        "Catch(ParameterExpression, Expression)",
+        &[
+            &e,
+            &Obj::static_call(EXPR, "Convert(Expression, Type)", &[&pair, &object_t]),
+        ],
+    );
+    let catch_t = type_of("System.Linq.Expressions.CatchBlock, System.Linq.Expressions");
+    let guarded = Obj::static_call(
+        EXPR,
+        "TryCatch(Expression, CatchBlock[])",
+        &[&body, &array(&catch_t, &[&handler])],
+    );
+    let param_t = type_of("System.Linq.Expressions.ParameterExpression, System.Linq.Expressions");
+    let lambda = Obj::static_call(
+        EXPR,
+        "Lambda(Expression, ParameterExpression[])",
+        &[&guarded, &array(&param_t, &[])],
+    );
+    let compiled = lambda.call("Compile", &[]);
+    if compiled.is_null() {
+        return Err("could not build the try/catch wrapper (see the Oxidizer log)".into());
+    }
+    let r = compiled.call("DynamicInvoke(object[])", &[&Obj::NULL]);
+    // An object[] whose first item is our marker is the caught exception.
+    if r.len() == Some(2) && r.index(0).to_string() == "crosslink-error" {
+        return Err(r.index(1).to_string());
+    }
+    Ok(r)
 }
 
 pub fn destroy(v: &Obj) {
