@@ -169,11 +169,25 @@ pub fn spawn(id: &str, xml: &[u8]) -> Result<(Obj, bool)> {
 
 fn create(id: &str, data: &Obj, own: &Obj) -> Result<Obj> {
     data.set("Id", &id.into());
-    // XML only names the parent body; KSA resolves that while loading a save, which we skip,
-    // so take the live one from our own craft. The real orbit is set right after spawning.
-    let parent = own.call("SerializeSave", &[]).get("ParentBody");
-    if !parent.is_null() {
-        data.set("ParentBody", &parent);
+    // Read back from XML, the state is incomplete: the parent body is only a name (KSA resolves
+    // it while loading a save, which we skip) and some time comes out NaN. Take all the
+    // non-structural state from our own live craft; the parts stay as sent, and the real orbit
+    // is set right after spawning.
+    let live = own.call("SerializeSave", &[]);
+    for member in [
+        "ParentBody",
+        "AnalyticState",
+        "KinematicState",
+        "KinematicMeasurements",
+        "FlightComputerData",
+        "OrbitCameraViewData",
+        "LaunchGameTime",
+        "ArrivedAt",
+    ] {
+        let v = live.get(member);
+        if !v.is_null() {
+            data.set(member, &v);
+        }
     }
     let sys = Obj::static_get(UNIVERSE, "CurrentSystem");
     let v = Obj::static_call(
