@@ -303,7 +303,7 @@ fn try_static(ty: &str, method: &str, args: &[&Obj]) -> Result<Obj, String> {
     if compiled.is_null() {
         return Err("could not build the try/catch wrapper (see the Oxidizer log)".into());
     }
-    let r = compiled.call("DynamicInvoke(object[])", &[&Obj::NULL]);
+    let r = compiled.call("Invoke", &[]);
     // An object[] whose first item is our marker is the caught exception.
     if r.len() == Some(2) && r.index(0).to_string() == "crosslink-error" {
         return Err(r.index(1).to_string());
