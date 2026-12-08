@@ -17,6 +17,9 @@ pub struct Config {
     pub web_port: u16,
     /// Relative paths are relative to the config file's folder.
     pub data_dir: PathBuf,
+    /// Extra web origins allowed to open browser sessions, besides this server's own page
+    /// (e.g. `http://localhost:3000` for `pnpm dev`).
+    pub web_origins: Vec<String>,
 }
 
 impl Default for Config {
@@ -29,6 +32,7 @@ impl Default for Config {
             wt_port: crosslink_protocol::DEFAULT_WT_PORT,
             web_port: crosslink_protocol::DEFAULT_HTTPS_PORT,
             data_dir: "data".into(),
+            web_origins: Vec::new(),
         }
     }
 }

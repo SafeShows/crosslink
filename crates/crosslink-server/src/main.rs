@@ -17,6 +17,9 @@ struct Args {
         env = "CROSSLINK_CONFIG"
     )]
     config: PathBuf,
+    /// Let browsers watch without logging in (logins come later). For trying the web page.
+    #[arg(long)]
+    dev_no_auth: bool,
 }
 
 #[tokio::main]
@@ -29,7 +32,8 @@ async fn main() -> anyhow::Result<()> {
         .init();
     let args = Args::parse();
     let (cfg, created) = Config::load_or_create(&args.config)?;
-    let server = Server::bind(&cfg)?;
+    let mut server = Server::bind(&cfg)?;
+    server.dev_no_auth = args.dev_no_auth;
 
     println!(
         "Crosslink server \"{}\" v{} (protocol v{})",
@@ -42,8 +46,10 @@ async fn main() -> anyhow::Result<()> {
         println!("  Set public_host in it to the name or IP players use to reach you.");
     }
     println!(
-        "  Open this port in your firewall/router: {}/udp (game)",
-        server.local_addr().port()
+        "  Open these ports in your firewall/router: {}/udp (game), {}/udp (browsers), {}/tcp (web page)",
+        server.local_addr().port(),
+        server.link.wt_port,
+        server.link.web_port
     );
     println!("  Data folder: {}", cfg.data_dir.display());
     println!(
@@ -52,6 +58,12 @@ async fn main() -> anyhow::Result<()> {
     );
     println!();
     println!("  Connect link: {}", server.link);
+    println!("  Mission control: {}", server.web_url());
+    if server.dev_no_auth {
+        println!("  --dev-no-auth: anyone who can reach the page can watch.");
+    } else {
+        println!("  (browsers can only watch with --dev-no-auth until logins exist)");
+    }
     println!();
     server.run().await
 }

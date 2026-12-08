@@ -46,12 +46,7 @@ impl Client {
             .with_context(|| format!("cannot resolve {}", link.host))?
             .collect();
 
-        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-        let mut tls = rustls::ClientConfig::builder_with_provider(provider.clone())
-            .with_protocol_versions(&[&rustls::version::TLS13])?
-            .dangerous()
-            .with_custom_certificate_verifier(Arc::new(PinnedCert { hash, provider }))
-            .with_no_client_auth();
+        let mut tls = pinned_tls_config(hash)?;
         tls.alpn_protocols = vec![ALPN.to_vec()];
         let quic = quinn::crypto::rustls::QuicClientConfig::try_from(tls)?;
         let mut cfg = quinn::ClientConfig::new(Arc::new(quic));
@@ -124,6 +119,18 @@ impl Client {
     }
 }
 
+/// TLS 1.3 client config that accepts exactly the certificate with SHA-256 `hash` (no ALPN set).
+pub fn pinned_tls_config(hash: [u8; 32]) -> Result<rustls::ClientConfig> {
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    Ok(
+        rustls::ClientConfig::builder_with_provider(provider.clone())
+            .with_protocol_versions(&[&rustls::version::TLS13])?
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(PinnedCert { hash, provider }))
+            .with_no_client_auth(),
+    )
+}
+
 const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(4);
 
 async fn try_connect(addr: SocketAddr, cfg: quinn::ClientConfig) -> Result<(Endpoint, Connection)> {
@@ -143,18 +150,24 @@ async fn try_connect(addr: SocketAddr, cfg: quinn::ClientConfig) -> Result<(Endp
     Ok((endpoint, conn))
 }
 
-/// Reads one frame from a QUIC stream, using `buf` to keep leftover bytes between calls.
-/// `Ok(None)` = clean end of stream.
-pub async fn read_frame(recv: &mut RecvStream, buf: &mut Vec<u8>) -> Result<Option<StreamMsg>> {
+/// Reads one frame from a stream (QUIC or WebTransport), using `buf` to keep leftover bytes
+/// between calls. `Ok(None)` = clean end of stream.
+pub async fn read_frame<R: tokio::io::AsyncRead + Unpin>(
+    recv: &mut R,
+    buf: &mut Vec<u8>,
+) -> Result<Option<StreamMsg>> {
+    use tokio::io::AsyncReadExt;
     loop {
         if let Some((msg, used)) = decode_frame(buf)? {
             buf.drain(..used);
             return Ok(Some(msg));
         }
-        match recv.read_chunk(64 * 1024, true).await? {
-            Some(chunk) => buf.extend_from_slice(&chunk.bytes),
-            None if buf.is_empty() => return Ok(None),
-            None => bail!("stream ended in the middle of a frame"),
+        buf.reserve(64 * 1024);
+        if recv.read_buf(buf).await? == 0 {
+            if buf.is_empty() {
+                return Ok(None);
+            }
+            bail!("stream ended in the middle of a frame");
         }
     }
 }

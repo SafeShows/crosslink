@@ -13,6 +13,8 @@ async fn start_server() -> (ConnectLink, tempfile::TempDir) {
     cfg.public_host = "127.0.0.1".into();
     cfg.bind = [127, 0, 0, 1].into();
     cfg.game_port = 0;
+    cfg.wt_port = 0;
+    cfg.web_port = 0;
     let server = Server::bind(&cfg).unwrap();
     let link = server.link.clone();
     tokio::spawn(server.run());

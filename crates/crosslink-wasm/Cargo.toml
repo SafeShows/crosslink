@@ -1,0 +1,18 @@
+[package]
+name = "crosslink-wasm"
+description = "crosslink-protocol codec for the mission-control page (wasm-bindgen)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+crosslink-protocol.workspace = true
+serde = "1"
+serde-wasm-bindgen = "0.6"
+wasm-bindgen = "0.2"
+js-sys = "0.3"

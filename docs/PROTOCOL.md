@@ -13,6 +13,18 @@ crate.
 | Unreliable | QUIC datagram | WebTransport datagram (WS: binary message) |
 | Reliable | QUIC bidirectional stream | WebTransport stream (WS: binary message) |
 
+Browsers:
+- WebTransport: the browser opens one bidirectional stream and sends `Hello` first, exactly
+  like a game client. With a self-signed cert it pins it with `serverCertificateHashes`
+  (hash from `GET /api/info`).
+- WebSocket (`wss://<host>:50202/ws`): each binary message is one encoded unit, either a
+  datagram (starts with `XLNK`) or one stream frame (u32 length + postcard). They can't be
+  confused: `XLNK` read as a frame length is far above `MAX_FRAME_SIZE`.
+- The server refuses browser sessions unless it runs with `--dev-no-auth` (logins come in M9)
+  and the `Origin` is the server's own page or listed in `web_origins`. Browsers are always
+  granted `Observer`, whatever they ask for.
+- `GET /api/info` returns `{ name, world_id, wt_port, cert_sha256, browser_feed }` as JSON.
+
 ## Encoding
 
 All payloads are [postcard](https://docs.rs/postcard) (serde). Integers are varints, `f32`/`f64`

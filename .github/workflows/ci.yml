@@ -39,6 +39,16 @@ jobs:
         working-directory: web
     steps:
       - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+      - name: wasm codec for the page
+        working-directory: crates/crosslink-wasm
+        run: wasm-pack build --target web --out-dir ../../web/wasm --release
       - uses: pnpm/action-setup@v6
         with:
           package_json_file: web/package.json

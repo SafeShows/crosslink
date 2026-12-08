@@ -4,6 +4,7 @@ web/.nuxt/
 web/.output/
 web/dist/
 web/.data/
+web/wasm/
 .env
 
 # Local server run: config, certificate and private key

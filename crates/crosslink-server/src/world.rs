@@ -2,9 +2,9 @@
 //! only for the call, never across an `.await`.
 
 use crosslink_protocol::*;
-use quinn::Connection;
 use std::collections::HashMap;
-use tokio::sync::mpsc;
+use std::net::SocketAddr;
+use tokio::sync::{Notify, mpsc};
 use tracing::{debug, info, warn};
 
 /// Reliable messages queued per session before it counts as too slow and is dropped.
@@ -12,8 +12,48 @@ pub const SESSION_QUEUE: usize = 1024;
 pub const MAX_NAME_LEN: usize = 32;
 pub const MAX_CHAT_LEN: usize = 500;
 
+/// How a session is reached: datagrams and closing differ per transport.
+#[derive(Clone)]
+pub enum Peer {
+    Quic(quinn::Connection),
+    WebTransport(wtransport::Connection),
+    /// Datagrams go to the socket's writer task as binary messages (they may be dropped when it
+    /// lags, like real datagrams); `close` ends the session.
+    WebSocket {
+        datagrams: mpsc::Sender<bytes::Bytes>,
+        close: std::sync::Arc<Notify>,
+        addr: SocketAddr,
+    },
+}
+
+impl Peer {
+    pub fn send_datagram(&self, bytes: bytes::Bytes) {
+        match self {
+            Peer::Quic(c) => drop(c.send_datagram(bytes)),
+            Peer::WebTransport(c) => drop(c.send_datagram(bytes)),
+            Peer::WebSocket { datagrams, .. } => drop(datagrams.try_send(bytes)),
+        }
+    }
+
+    pub fn close(&self, reason: &str) {
+        match self {
+            Peer::Quic(c) => c.close(1u32.into(), reason.as_bytes()),
+            Peer::WebTransport(c) => c.close(1u32.into(), reason.as_bytes()),
+            Peer::WebSocket { close, .. } => close.notify_one(),
+        }
+    }
+
+    pub fn addr(&self) -> SocketAddr {
+        match self {
+            Peer::Quic(c) => c.remote_address(),
+            Peer::WebTransport(c) => c.remote_address(),
+            Peer::WebSocket { addr, .. } => *addr,
+        }
+    }
+}
+
 struct Session {
-    conn: Connection,
+    peer: Peer,
     tx: mpsc::Sender<StreamMsg>,
     role: Role,
     name: String,
@@ -56,7 +96,7 @@ impl World {
     pub fn admit(
         &mut self,
         hello: &Hello,
-        conn: Connection,
+        peer: Peer,
         tx: mpsc::Sender<StreamMsg>,
     ) -> Result<SessionId, String> {
         if hello.protocol != PROTOCOL_VERSION {
@@ -108,20 +148,24 @@ impl World {
         }
         for c in self.craft.values() {
             if let Some(s) = &c.last_state {
-                send_datagram(&conn, &Datagram::CraftState(s.clone()));
+                peer.send_datagram(encode(&Datagram::CraftState(s.clone())));
             }
         }
-        info!(session = id.0, name, ?role, addr = %conn.remote_address(), "joined");
+        info!(session = id.0, name, ?role, addr = %peer.addr(), "joined");
         self.sessions.insert(
             id,
             Session {
-                conn,
+                peer,
                 tx,
                 role,
                 name: name.to_owned(),
             },
         );
         Ok(id)
+    }
+
+    pub fn world_id(&self) -> &str {
+        &self.world_id
     }
 
     pub fn remove_session(&mut self, id: SessionId) {
@@ -161,7 +205,7 @@ impl World {
             paused,
         }));
         for s in self.sessions.values() {
-            let _ = s.conn.send_datagram(msg.clone());
+            s.peer.send_datagram(msg.clone());
         }
     }
 
@@ -255,7 +299,7 @@ impl World {
         let bytes = encode(msg);
         for (id, s) in &self.sessions {
             if *id != from {
-                let _ = s.conn.send_datagram(bytes.clone());
+                s.peer.send_datagram(bytes.clone());
             }
         }
     }
@@ -264,7 +308,7 @@ impl World {
         for (id, s) in &self.sessions {
             if Some(*id) != except && s.tx.try_send(msg.clone()).is_err() {
                 warn!(session = id.0, "too slow to keep up, disconnecting");
-                s.conn.close(1u32.into(), b"too slow");
+                s.peer.close("too slow");
             }
         }
     }
@@ -274,8 +318,4 @@ fn encode(msg: &Datagram) -> bytes::Bytes {
     encode_datagram(msg)
         .expect("server-built datagrams always fit")
         .into()
-}
-
-fn send_datagram(conn: &Connection, msg: &Datagram) {
-    let _ = conn.send_datagram(encode(msg));
 }
